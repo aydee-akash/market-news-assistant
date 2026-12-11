@@ -11,7 +11,7 @@ key. A key, if set, is used only for a few things, and every answer the model gi
 
 ## Run it
 
-You need Python 3.10 or newer and `make`.
+You need Python 3.11 or newer and `make`.
 
 ```bash
 make feed      # terminal 1: the provided news feed on http://localhost:9000
