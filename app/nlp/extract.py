@@ -68,7 +68,9 @@ _NEG = {
     "fell", "fall", "falls", "drop", "dropped", "decline", "declined", "loss", "losses", "lost", "recall",
     "recalls", "probe", "lawsuit", "fire", "layoff", "layoffs", "lay", "laid", "cut", "cuts", "overheating", "weak",
     "weaker", "blow", "setback", "slump", "slumped", "plunge", "plunged", "penalty", "fined", "misleading",
-    "scanner", "stopped", "halted", "halt", "delay", "delayed", "downgrade", "downgraded", "miss",
+    "scanner", "stopped", "halted", "halt", "delay", "delays", "delayed", "downgrade", "downgraded", "miss",
+    "cancelled", "cancellations", "disruption", "outage", "grounded", "complaints", "contamination", "lapses",
+    "warning", "warns", "probe", "accident",
     "missed", "fraud", "default", "crash", "crashed", "shut", "shutdown", "strike", "injured", "dead", "sued",
     "gira", "giri", "gir", "ghata", "ghati", "kamzor", "nuksan", "nuksaan", "girawat", "mandi", "negative",
 }
@@ -114,7 +116,7 @@ def analyse_article(article: dict, index: CompanyIndex) -> list[Mention]:
             value=extract_value(" ".join(body_sents) or text),
             sentiment=classify_sentiment(" ".join(body_sents) or text),
             quote=pick_quote(body_sents or safe_sents),
-            is_correction=bool(_CORRECTION.search(text)),
+            is_correction=bool(_CORRECTION.search(text) or _CORRECTED_NUM.search(text)),
         ))
     return mentions
 

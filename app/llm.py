@@ -11,3 +11,7 @@ def refine_article(client, db, article, companies, rule_mentions):
 
 def classify_message(message, companies, last_tickers):
     return None
+
+
+def provider_name():
+    return "none"

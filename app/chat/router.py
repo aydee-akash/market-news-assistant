@@ -95,7 +95,9 @@ class ChatEngine:
                 return _resp("out_of_scope", [], R.OUT_OF_SCOPE)
             return _resp("clarify", [], R.NEED_COMPANY.format(names=self._names(companies)))
         if intent is None:
-            intent = "compare" if len(tickers) >= 2 else "timeline"
+            # "and Meridian?" right after a sentiment question means: same question, new company.
+            short_followup = len(message.split()) <= 4 and state.get("last_intent") in ("timeline", "sentiment")
+            intent = state["last_intent"] if short_followup else ("compare" if len(tickers) >= 2 else "timeline")
         return self._act(intent, tickers, state, message)
 
     # ---- actions ----------------------------------------------------------------------
@@ -106,6 +108,7 @@ class ChatEngine:
         if intent in ("timeline", "sentiment") and len(tickers) >= 2:
             intent = "compare" if intent == "timeline" else "sentiment"
         state["last_tickers"] = tickers
+        state["last_intent"] = intent
 
         if intent == "delete":
             labels = ", ".join(R.company_label(self.db.company(t)) for t in tickers)
