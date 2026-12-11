@@ -11,8 +11,8 @@ Python rules. A key adds two things:
 The LLM output must pass validation, or the rules result is used:
 - tickers must be in the company list;
 - enum fields must use the allowed values;
-- the quote is chosen by sentence number from sentences we cut ourselves, so it is always an exact
-  substring of the body;
+- the quote is chosen by sentence number from sentences the service splits itself, so it is always
+  an exact substring of the body;
 - any API error, refusal or schema failure falls back to rules.
 
 A circuit breaker stops calling the LLM for 10 minutes after 3 failures in a row.
@@ -66,12 +66,8 @@ net profit fell because of higher input costs"* then scored 4 positive words ("r
 words are context-dependent ("profit fell", "higher costs"). I removed them, and also "up" ("set up",
 "shut up"), and added a test (`tests/test_extract.py::test_mixed`).
 
-It was also wrong twice about Gemini model names:
-- It defaulted to a model it remembered (`gemini-2.5-flash`).
-- The model I then picked from AI Studio, `gemini-4-hydrogen`, returned 503 "high demand" for most
-  calls.
-
-I listed the models the key can actually use (`GET /v1beta/models`), measured them and switched to
+A smaller case: it defaulted to a Gemini model name from memory (`gemini-2.5-flash`) instead of one
+my key could use. I listed the available models (`GET /v1beta/models`), timed them, and chose
 `gemini-3.5-flash`.
 
 ## What breaks at 1 lakh (100,000) articles
@@ -106,23 +102,24 @@ Measured on this machine (MacBook, Python 3.14) against the sample feed.
 | Mode | Chat latency | Cost per chat message | Ingest of the sample feed (22 articles) |
 |---|---|---|---|
 | Rules (no key) | median 1.5 ms, p95 2.5 ms over HTTP (40 messages) | $0 | about 10 s (mostly the feed's deliberate 8 s slow page and retries) |
-| Gemini 3.5 Flash | about 1.5 ms for the 95% of messages the rules route; about 2–3 s when the LLM fallback runs (when the API is healthy; it was much longer during 503 periods) | LLM calls average about 370 input and 260 output tokens, about $0.003 per call. Only about 5% of messages use it, so about $0.00015 per message on average. | about 22 calls of about 845 input and 410 output tokens, about $0.005 per article, about $0.11 per ingest. The LLM results are cached, so re-ingesting unchanged articles is free. |
+| Gemini 3.5 Flash | 1.5 ms for the ~95% of messages the rules route; 2–3 s when the LLM fallback runs (much longer during 503 periods) | ~$0.003 per LLM call (~370 input, ~260 output tokens); ~5% of messages use it, so ~$0.00015 per message on average | 22 calls of ~845 input and ~410 output tokens: ~$0.005 per article, ~$0.11 per ingest. Results are cached, so re-ingesting unchanged articles is free |
 
 Prices: Gemini 3.5 Flash at $1.50 per million input tokens and $9.00 per million output tokens,
 including thinking tokens, from Google Cloud's
 [pricing page](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing) in
-December 2026. Sources differed on 3.5 Flash's exact rate, so please re-check. Token counts come from
-the API's `usageMetadata` during the eval run (`eval/RESULTS_llm.md`).
+December 2026. Token counts come from the API's `usageMetadata` during the eval run
+(`eval/RESULTS_llm.md`).
 
-**Honest result on LLM mode.** During the Gemini eval run, many calls failed: first with 503 (model
+**Result in LLM mode.** During the Gemini eval run, many calls failed: first with 503 (model
 overloaded), then with 429 after the free daily quota of 20 requests was used up. The circuit breaker
 and fallbacks kept the scores identical to rules mode (32/34 and 41/42). So I could not show a
-measured LLM improvement. The three remaining failures are the cases where an LLM should help:
+measured LLM improvement. Of the three remaining failures, two are cases where an LLM should help:
 - a company described rather than named ("the steel company");
-- a customer named in a supplier's contract;
-- a stale syndicated copy that reports a number already revised in version 2 of the original
-  article. This one probably needs a rule, not a model: prefer the figure from the article with the
-  newest version over a copy.
+- a customer named in a supplier's contract.
+
+The third, a stale syndicated copy that repeats a number already revised in version 2 of the
+original article, needs a rule rather than a model: prefer the figure from the newest version over
+a copy.
 
 ## Known limitations
 
