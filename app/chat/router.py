@@ -81,7 +81,8 @@ class ChatEngine:
             tickers = [last[0]] + tickers
 
         # 6. LLM fallback when rules found nothing usable
-        if intent is None and not match.tickers:
+        # Also when an intent was found but no company could be resolved ("the steel company").
+        if not match.tickers and (intent is None or not tickers):
             guess = llm.classify_message(message, companies, last)
             if guess is not None:
                 g_intent, g_tickers = guess

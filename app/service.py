@@ -52,7 +52,7 @@ class Service:
             return llm.refine_article(llm_client, self.db, article, companies, rule_mentions)
 
         mentions: list[dict] = []
-        workers = 8 if llm_client is not None else 1
+        workers = 4 if llm_client is not None else 1  # free LLM tiers rate-limit bursts
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for result in pool.map(analyse, articles):
                 mentions.extend(result)

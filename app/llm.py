@@ -59,6 +59,13 @@ STATS = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0.0, "err
 _stats_lock = threading.Lock()
 
 
+# Circuit breaker: after a few failures in a row (quota exhausted, provider overloaded) stop
+# calling the LLM for a while. The rules keep answering, so an LLM outage only costs quality.
+BREAKER_FAILURES = 3
+BREAKER_PAUSE_S = 600
+_breaker = {"failures": 0, "open_until": 0.0}
+
+
 def _record(usage_in: int, usage_out: int, seconds: float, error: bool = False):
     with _stats_lock:
         STATS["calls"] += 1
@@ -66,6 +73,17 @@ def _record(usage_in: int, usage_out: int, seconds: float, error: bool = False):
         STATS["output_tokens"] += usage_out
         STATS["seconds"] += seconds
         STATS["errors"] += int(error)
+        if error:
+            _breaker["failures"] += 1
+            if _breaker["failures"] >= BREAKER_FAILURES:
+                _breaker["open_until"] = time.time() + BREAKER_PAUSE_S
+                log.warning("LLM failed %d times in a row: rules only for %ds", _breaker["failures"], BREAKER_PAUSE_S)
+        else:
+            _breaker["failures"] = 0
+
+
+def llm_paused() -> bool:
+    return time.time() < _breaker["open_until"]
 
 
 # ---- providers ---------------------------------------------------------------------------
@@ -114,20 +132,31 @@ class _JsonHttpProvider:
     def parse(self, system: str, user: str, schema: type[BaseModel]) -> BaseModel | None:
         start = time.time()
         instruction = f"\nRespond with JSON only, matching this JSON schema:\n{json.dumps(schema.model_json_schema())}"
-        try:
-            text, tin, tout = self._call(system + instruction, user)
-            result = schema.model_validate_json(text)
-        except (httpx.HTTPError, ValidationError, KeyError, IndexError, ValueError) as exc:
-            _record(0, 0, time.time() - start, error=True)
-            log.warning("%s call failed: %s", self.name, exc)
-            return None
-        _record(tin, tout, time.time() - start)
-        return result
+        for attempt in range(3):
+            try:
+                text, tin, tout = self._call(system + instruction, user)
+                result = schema.model_validate_json(text)
+            except httpx.HTTPStatusError as exc:
+                # 429 / 503 ("high demand") are temporary: back off and retry.
+                # 429 is usually a spent quota on free tiers: retrying only burns time.
+                if exc.response.status_code in (500, 502, 503, 504) and attempt < 2:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                _record(0, 0, time.time() - start, error=True)
+                log.warning("%s call failed: %s", self.name, exc)
+                return None
+            except (httpx.HTTPError, ValidationError, KeyError, IndexError, ValueError) as exc:
+                _record(0, 0, time.time() - start, error=True)
+                log.warning("%s call failed: %s", self.name, exc)
+                return None
+            _record(tin, tout, time.time() - start)
+            return result
+        return None
 
 
 class GeminiProvider(_JsonHttpProvider):
     name = "gemini"
-    default_model = "gemini-2.5-flash"
+    default_model = "gemini-3.5-flash"
 
     def __init__(self):
         self.model = config.LLM_MODEL or self.default_model
@@ -144,8 +173,9 @@ class GeminiProvider(_JsonHttpProvider):
         r.raise_for_status()
         data = r.json()
         usage = data.get("usageMetadata", {})
-        return (data["candidates"][0]["content"]["parts"][0]["text"],
-                usage.get("promptTokenCount", 0), usage.get("candidatesTokenCount", 0))
+        # Thinking tokens are billed as output tokens.
+        out_tokens = usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)
+        return data["candidates"][0]["content"]["parts"][0]["text"], usage.get("promptTokenCount", 0), out_tokens
 
 
 class OpenAIProvider(_JsonHttpProvider):
@@ -176,7 +206,7 @@ _client_lock = threading.Lock()
 def get_client():
     """The configured provider, or None (rules-only mode)."""
     global _client
-    if config.LLM_DISABLED:
+    if config.LLM_DISABLED or llm_paused():
         return None
     with _client_lock:
         if _client is None:
@@ -236,6 +266,8 @@ def refine_article(client, db, article: dict, companies: list[dict], rule_mentio
     key = _article_key(client, article, companies)
     cached = db.cache_get(key)
     if cached is None:
+        if llm_paused():
+            return rule_mentions
         company_lines = "\n".join(f"- {c['ticker']}: {c['name']} (also called: {', '.join(c['aliases']) or '-'})"
                                   for c in companies)
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sents))

@@ -107,8 +107,11 @@ def run_dataset(name, path, article_cases, chat_cases):
         client = make_client(os.path.join(tmp, "eval.db"))
         client.post("/reset")
         t0 = time.time()
+        import app.llm as llm_mod
+        before = dict(llm_mod.STATS)
         client.ingest_result = client.post("/ingest", json={"feed_url": feed_url}).json()
         ingest_s = time.time() - t0
+        ingest_llm = {k: llm_mod.STATS[k] - before[k] for k in before}
         data = json.loads(path.read_text())
         client.tickers = [c["ticker"] for c in data["companies"]]
         clean_bodies = {a["id"]: clean_body(a.get("body") or "") for a in data["articles"] if isinstance(a, dict) and a.get("id")}
@@ -119,6 +122,7 @@ def run_dataset(name, path, article_cases, chat_cases):
             art_results.append((case, ok, detail))
         bad_quotes = quotes_exact(client, clean_bodies)
         chat_results, latencies = [], []
+        before = dict(llm_mod.STATS)
         for sess in [c for c in chat_cases if c["dataset"] == name]:
             for turn in sess["turns"]:
                 t1 = time.time()
@@ -134,10 +138,17 @@ def run_dataset(name, path, article_cases, chat_cases):
                 if "article_ids" in turn and r["article_ids"] != turn["article_ids"]:
                     problems.append(f"article_ids {r['article_ids']}")
                 chat_results.append((sess["session"], turn, r, not problems, "; ".join(problems)))
+        chat_llm = {k: llm_mod.STATS[k] - before[k] for k in before}
         return {"ingest": client.ingest_result, "ingest_s": ingest_s, "articles": art_results,
-                "bad_quotes": bad_quotes, "chat": chat_results, "latencies": latencies}
+                "bad_quotes": bad_quotes, "chat": chat_results, "latencies": latencies,
+                "ingest_llm": ingest_llm, "chat_llm": chat_llm}
     finally:
         proc.terminate()
+
+
+def _fmt_stats(st: dict) -> str:
+    return (f"{st['calls']} calls, {st['input_tokens']} input + {st['output_tokens']} output tokens, "
+            f"{st['seconds']:.1f}s model time, {st['errors']} errors")
 
 
 def main():
@@ -171,6 +182,8 @@ def main():
         lines += [f"## Dataset `{name}` ({DATASETS[name].relative_to(ROOT)})", "",
                   f"Ingest: `{json.dumps(r['ingest'])}` in {r['ingest_s']:.1f}s (includes the feed's deliberate failures).", "",
                   f"Quotes that are not exact substrings of the cleaned body: {r['bad_quotes'] or 'none'}", "",
+                  f"LLM usage during ingest: `{_fmt_stats(r['ingest_llm'])}`", "",
+                  f"LLM usage during chat ({len(r['chat'])} messages): `{_fmt_stats(r['chat_llm'])}`", "",
                   "### Article cases", "", "| id | result | case | detail |", "|---|---|---|---|"]
         for case, ok, detail in r["articles"]:
             lines.append(f"| {case['id']} | {'PASS' if ok else '**FAIL**'} | {case['description']} | `{detail[:160]}` |")
