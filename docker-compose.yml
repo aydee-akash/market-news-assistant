@@ -1,0 +1,19 @@
+# docker compose up --build   -> API on http://localhost:8000
+# The feed runs on the host (python feed/server.py). Inside the container "localhost" is the
+# container itself, so FEED_URL_OVERRIDE points the service at the host's port 9000 instead.
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      FEED_URL_OVERRIDE: http://host.docker.internal:9000
+    env_file:
+      - path: .env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - news-data:/data
+volumes:
+  news-data:
