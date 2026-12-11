@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.db import Database
 from app.ingest.feed_client import FeedError
+from app.chat.router import ChatEngine
 from app.service import Service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -14,6 +15,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 app = FastAPI(title="Market News Assistant")
 db = Database()
 service = Service(db)
+chat_engine = ChatEngine(service)
 
 
 class IngestRequest(BaseModel):
@@ -60,3 +62,8 @@ def timeline(ticker: str):
 @app.get("/companies/{ticker}/sentiment")
 def sentiment(ticker: str):
     return service.sentiment(_ticker(ticker))
+
+
+@app.post("/chat")
+def chat(req: ChatRequest):
+    return chat_engine.handle(req.session_id, req.message)

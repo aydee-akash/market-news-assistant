@@ -7,3 +7,7 @@ def get_client():
 
 def refine_article(client, db, article, companies, rule_mentions):
     return rule_mentions
+
+
+def classify_message(message, companies, last_tickers):
+    return None
