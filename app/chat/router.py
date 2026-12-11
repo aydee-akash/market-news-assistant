@@ -87,6 +87,12 @@ class ChatEngine:
                 g_intent, g_tickers = guess
                 if g_intent in ("refuse", "out_of_scope"):
                     return _resp(g_intent, [], R.REFUSE if g_intent == "refuse" else R.OUT_OF_SCOPE)
+                if g_intent == "clarify":
+                    if len(g_tickers) >= 2:
+                        state["pending"] = {"type": "clarify", "intent": None, "candidates": g_tickers, "known": []}
+                        options = " or ".join(R.company_label(self.db.company(t)) for t in g_tickers)
+                        return _resp("clarify", g_tickers, R.ASK_WHICH.format(options=options))
+                    return _resp("clarify", g_tickers, R.NEED_COMPANY.format(names=self._names(companies)))
                 intent = g_intent
                 tickers = g_tickers or tickers
 

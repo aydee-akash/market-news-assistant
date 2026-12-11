@@ -1,5 +1,23 @@
 """Settings read from the environment. Nothing secret is ever stored in the repo."""
 import os
+import pathlib
+
+
+def _load_dotenv(path: pathlib.Path) -> None:
+    """Minimal .env reader (KEY=VALUE lines). Real environment variables win."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv(pathlib.Path(__file__).resolve().parent.parent / ".env")
 
 
 def _env(name: str, default: str = "") -> str:
